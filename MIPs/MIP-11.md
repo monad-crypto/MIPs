@@ -51,6 +51,8 @@ The distribution is performed by a system transaction. Consensus inserts it and 
 
 **Position.** Existing system transactions must precede all user transactions. The distribution system transaction is the single exception: it must be the last transaction in the block, so that it observes every priority fee and transfer credited to the distribution account during the block.
 
+**Reward dependency.** The distribution system transaction credits the same validator pool as the block's `syscall_reward`. A block that contains the distribution system transaction must therefore also contain a `syscall_reward` system transaction among its leading system transactions. Since every block ends with the distribution system transaction, `syscall_reward` is mandatory in every block.
+
 **Gas accounting.** Like all system transactions, the distribution system transaction has `gasLimit = 0` and `gasUsed = 0`, and pays no fees. Its effect on block gas accounting is therefore fully determined at proposal time, so consensus can construct it, and execution can validate it, before any state transitions are computed. It always succeeds; it cannot revert.
 
 **Validation (execution).** Before executing the block, execution validates the system transactions in it. A block that fails validation is invalid.
@@ -89,7 +91,11 @@ def static_validate_block_body(txs, senders):
     # 3. syscall_distribute appears nowhere else.
     assert all(selector(tx) != SYSCALL_DISTRIBUTE for tx in body[:n])
 
-    # 4. Existing rules for the leading system txs are unchanged
+    # 4. syscall_distribute credits the validator rewarded by syscall_reward,
+    #    so the block must also include a reward system tx.
+    assert any(selector(tx) == SYSCALL_REWARD for tx in body[:n])
+
+    # 5. Existing rules for the leading system txs are unchanged
     #    (at most one reward, reward value <= 25 MON, ...).
 ```
 
@@ -100,6 +106,7 @@ User transactions may not call `syscall_distribute`. Any call to it from a sende
 1. Block validation currently rejects any system transaction after the first user transaction (`SystemTransactionNotFirstInBlock`). It must allow exactly one trailing `syscall_distribute` transaction.
 2. System transaction validation currently requires `tx.to == STAKING_CA`. It must also accept `DISTRIBUTION_ACCOUNT` as the target of `syscall_distribute`.
 3. System transaction dispatch must route the `syscall_distribute` selector to the distribution account logic below.
+4. Block validation currently allows a block without a `syscall_reward` transaction. It must reject a block that contains `syscall_distribute` but no `syscall_reward`.
 
 ### Distribution Account
 
