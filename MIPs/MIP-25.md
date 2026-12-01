@@ -3,7 +3,7 @@ mip: 25
 title: Reserve Address Range For Monad Precompiles
 description: Reserve the address range 0x1000 to 0x1fff for Monad precompiles
 author: QEDK (@qedk)
-discussions-to:
+discussions-to: https://forum.monad.xyz/t/mip-25-reserve-address-range-for-monad-precompiles/619
 status: Draft
 type: Standards Track
 category: Core
