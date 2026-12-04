@@ -35,7 +35,7 @@ Verification is possible in contract code, but it is poorly suited for most chai
 | Including calldata, average | 336,520 | 590,263 | 1.75× |
 | Including calldata, worst case | 336,520 | 943,892 | 2.80× |
 
-With the precompile the transaction pays the calldata floor of 336,520 gas, so these two rows do not depend on `GAS_BASE` (see Intended use).
+With the precompile the transaction pays the calldata floor of 336,520 gas, so these two rows do not depend on `GAS_BASE` (see [§ Intended use](#intended-use)).
 
 - The gap is call overhead and not hashing. Of the 208 gas, 100 pays for the call and 60 is the base charge of the SHA-256 precompile, and a verifier pays both on every one of its calls. The proposed precompile charges 7.8 gas per hash call in the worst case, at a price set from measured verification time. Contract code therefore takes the block gas of 74 to 133 `ECRECOVER` calls for work that costs validators at most 4. That matters most in the event this scheme exists for: if the lattice assumption breaks, accounts would probably migrate to use keys backed by HSMs requiring a reasonably cheap signature verification pathway.
 - The number of hash calls depends on the signature, so the gas a verification needs varies from one signature to the next. Monad charges the gas limit and not the gas used, so a caller that cannot simulate the exact signature in advance, such as a contract that forwards a fixed amount of gas, has to pay for the worst case.
