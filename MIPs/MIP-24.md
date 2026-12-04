@@ -35,6 +35,8 @@ Verification is possible in contract code, but it is poorly suited for most chai
 | Including calldata, average | 336,520 | 590,263 | 1.75× |
 | Including calldata, worst case | 336,520 | 943,892 | 2.80× |
 
+With the precompile the transaction pays the calldata floor of 336,520 gas, so these two rows do not depend on `GAS_BASE` (see Intended use).
+
 - The gap is call overhead and not hashing. Of the 208 gas, 100 pays for the call and 60 is the base charge of the SHA-256 precompile, and a verifier pays both on every one of its calls. The proposed precompile charges 7.8 gas per hash call in the worst case, at a price set from measured verification time. Contract code therefore takes the block gas of 74 to 133 `ECRECOVER` calls for work that costs validators at most 4. That matters most in the event this scheme exists for: if the lattice assumption breaks, accounts would probably migrate to use keys backed by HSMs requiring a reasonably cheap signature verification pathway.
 - The number of hash calls depends on the signature, so the gas a verification needs varies from one signature to the next. Monad charges the gas limit and not the gas used, so a caller that cannot simulate the exact signature in advance, such as a contract that forwards a fixed amount of gas, has to pay for the worst case.
 - Hardware signers and key management services produce signatures exactly as FIPS 205 specifies. Variants that swap the standardized hash for `KECCAK256`, such as SPHINCS- ("SPHINCS minus"), alter the standardized hash instantiation, parameters, or encoding.
@@ -159,11 +161,12 @@ Those two are stateful, dispatch on a Solidity selector, and accept `CALL` only.
 
 `GAS_BASE` prices the worst-case input on Zen 4 at parity with `ECRECOVER`, plus a margin. The figures below are measured on two Zen 4 machines.
 
-A survey of 167 validator nodes found Zen 4 on 61% of them and Zen 3 on 2%.
+A survey of 167 validator nodes found three CPU families.
 
 | Family | Share | Models |
 | --- | --- | --- |
 | Zen 4 | 61% | Ryzen 7950X, 7950X3D, 8945HX, 8845HS; EPYC 4584PX, 4564P, 9474F, 9274F and others |
+| Zen 5 | 37% | Ryzen 9950X, 9950X3D, 9900X; EPYC 4585PX, 4565P, 9555 |
 | Zen 3 | 2% | Ryzen 5950X; EPYC 7313P |
 
 `GAS_BASE` is derived as follows.
@@ -188,8 +191,6 @@ A survey of 167 validator nodes found Zen 4 on 61% of them and Zen 3 on 2%.
 | OpenSSL `SHA256`, first block cached, SHA-NI and SIMD masked, running integer-only code | | | 20.04 | 120,265 |
 
 All rows are measured. The 7950X columns are from a Ryzen 9 7950X on bare metal, on one pinned core with 21 samples, and were repeated on a second core. The 7950X3D columns are an independent reproduction on a Ryzen 9 7950X3D on bare metal with SMT off, under Linux 6.8 with gcc 13.3.0 and OpenSSL 3.0.13. It follows the same method with verifiers written separately for that run, and gives the range across two pinned cores, one on the half of the CPU with the 96 MB L3 cache and one on the other half. Every row is the forced worst case of 3,823 calls. The two masked rows were measured on the 7950X3D only, with CPU features masked through `OPENSSL_ia32cap`. They are from the core on the half without the larger cache, and the other core is within 1%. `ECRECOVER` is libsecp256k1 v0.8.0 `ecdsa_recover` timed on the same core, where it takes about 25.2 µs on the 7950X and 25.6 to 27.1 µs on the 7950X3D, and parity gas is the ratio at 6,000 gas per `ECRECOVER`. The schedule prices the single-stream row.
-
-These ratios are taken against upstream libsecp256k1 and are conservative relative to the client's own `ECRECOVER`. The commit the Monad client builds through silkpre (1758a92, June 2021), compiled with `-O2 -march=haswell`, takes 34.0 to 36.1 µs on the 7950X3D, and against it the single-stream verifier is 2.71 to 2.76 times `ECRECOVER`, 16,241 to 16,579 gas at parity.
 
 Only Zen 4 machines have been benchmarked. The InstLatx64 timing dumps give `SHA256RNDS2` a latency of 4 cycles on Zen 3 and Zen 4, and Zen 3 has a slower `ECRECOVER`, so its ratio is estimated at or below Zen 4's.
 
