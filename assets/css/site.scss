@@ -191,9 +191,10 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
 [data-st="stagnant"] { --dot: #AAAABF; }
 [data-st="withdrawn"] { --dot: #EF4444; }
 
+/* The dot stands on the label's baseline, raised 1px; centered, it lands on a half pixel. */
 .chip {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -203,7 +204,7 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
   color: var(--muted);
   white-space: nowrap;
 }
-.chip .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--dot, var(--faint)); flex: none; }
+.chip .dot { position: relative; top: -1px; width: 6px; height: 6px; border-radius: 999px; background: var(--dot, var(--faint)); flex: none; }
 
 .panel ~ .site-footer { margin-top: 26px; padding-top: 0; border-top: 0; }
 
@@ -228,7 +229,7 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
 .tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--brand); }
 .tab .n { color: var(--muted); }
 
-/* index: search + status filter */
+/* index: search + category and status filters */
 .controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
 .search-box {
   position: relative;
@@ -253,6 +254,8 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
   font: inherit;
   font-size: 14px;
   padding: 0 10px;
+  /* clears the sticky header when a shortcut focuses the box */
+  scroll-margin-top: 84px;
 }
 .search-box input::-webkit-search-cancel-button,
 .search-box input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
@@ -371,6 +374,35 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
   color: var(--muted);
   border-bottom-color: var(--bd2);
 }
+.ledger .sort {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.ledger .sort::after {
+  content: "";
+  flex: none;
+  border: solid transparent;
+  border-width: 0 4px 5px;
+  border-bottom-color: currentColor;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.ledger .sort:hover, .ledger th[aria-sort] .sort { color: var(--fg); }
+.ledger .sort:hover::after { opacity: .45; }
+.ledger th[aria-sort] .sort::after { opacity: 1; }
+.ledger th[aria-sort="descending"] .sort::after { transform: rotate(180deg); }
 .ledger td:first-child, .ledger th:first-child { padding-left: 0; }
 .ledger td:last-child, .ledger th:last-child { padding-right: 0; }
 .ledger tr.row { cursor: pointer; }
@@ -799,6 +831,14 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 /* below that it would wrap the brand. A saved choice still applies, there is just no control to change it. */
 @media (max-width: 359px), print {
   .theme-toggle { display: none; }
+}
+/* The filters wrap below the search box, and their menus span the row. */
+@media (max-width: 600px) {
+  .controls { position: relative; }
+  .search-box { flex-basis: 100%; }
+  .filter { position: static; flex: 1; }
+  .fbtn { width: 100%; justify-content: space-between; }
+  .fmenu { left: 0; }
 }
 @media (max-width: 720px) {
   .shell { padding-left: 20px; padding-right: 20px; }
