@@ -1,20 +1,33 @@
+{%- assign ordered = "" | split: "" -%}
+{%- for status in include.order -%}
+  {%- assign group = include.rows | where: "status", status -%}
+  {%- assign ordered = ordered | concat: group -%}
+{%- endfor -%}
+{%- for p in include.rows -%}
+  {%- unless include.order contains p.status -%}{%- assign ordered = ordered | push: p -%}{%- endunless -%}
+{%- endfor -%}
 <table class="ledger">
   <thead>
     <tr>
-      <th style="width: 6%">№</th>
-      <th style="width: 41%">Title</th>
-      <th style="width: 22%" class="desk-only">Author</th>
-      <th style="width: 17%" class="desk-only">Type</th>
-      <th style="width: 14%">Status</th>
+      <th style="width: 6%"><button type="button" class="sort" data-sort="num" aria-label="Number">№</button></th>
+      <th style="width: 41%"><button type="button" class="sort" data-sort="title">Title</button></th>
+      <th style="width: {% if include.hide_category %}39{% else %}22{% endif %}%" class="desk-only"><button type="button" class="sort" data-sort="author">Author</button></th>
+      {% unless include.hide_category -%}
+      <th style="width: 17%" class="desk-only"><button type="button" class="sort" data-sort="category">Category</button></th>
+      {% endunless -%}
+      <th style="width: 14%" aria-sort="ascending"><button type="button" class="sort" data-sort="status">Status</button></th>
     </tr>
   </thead>
   <tbody>
-    {% for p in include.rows %}
-      <tr class="row" data-href="{{ p.url | relative_url }}" data-status="{{ p.status | escape }}">
+    {% for p in ordered %}
+      {%- assign label = p.category | default: p.type -%}
+      <tr class="row" data-href="{{ p.url | relative_url }}" data-status="{{ p.status | escape }}" data-category="{{ label | escape }}" data-type="{{ p.type | escape }}">
         <td class="num"><a href="{{ p.url | relative_url }}">{{ p.mip | escape }}</a></td>
         <td><div class="title">{{ p.title | escape }}</div></td>
         <td class="author author-value desk-only">{{ p.author | default: "-" | escape }}</td>
-        <td class="desk-only">{% if p.type %}<span class="type tip">{{ p.type | escape }}</span>{% else %}<span class="type">-</span>{% endif %}</td>
+        {% unless include.hide_category -%}
+        <td class="desk-only">{% if label %}<span class="type tip">{{ label | escape }}</span>{% else %}<span class="type">-</span>{% endif %}</td>
+        {% endunless -%}
         <td data-st="{{ p.status | slugify }}">{% if p.status %}<span class="chip tip"><span class="dot"></span>{{ p.status | escape }}</span>{% else %}<span class="chip">-</span>{% endif %}</td>
       </tr>
     {% endfor %}
