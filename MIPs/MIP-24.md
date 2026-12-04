@@ -26,16 +26,18 @@ That role fits the scheme's cost profile. A public key is 32 bytes, one storage 
 
 Verification is possible in contract code, but it is poorly suited for most chains:
 
-- For this parameter set, a verifier makes about 2,123 hash calls on average and up to 3,823. Through the SHA-256 precompile each call costs at least 208 gas, which is about 443,000 gas on average and about 797,000 in the worst case, before memory and stack overhead. The precompile proposed here charges 36,000 gas for the same verification. Contract code pays 12 times that on average and 22 times in the worst case. Calldata costs the same on both paths and is left out of this comparison.
+- For this parameter set, a verifier makes about 2,123 hash calls on average and up to 3,823. Through the SHA-256 precompile each call costs at least 208 gas, which is about 443,000 gas on average and about 797,000 in the worst case, before memory and stack overhead. The precompile proposed here charges 30,000 gas for the same verification. Contract code pays 15 times that on average and 27 times in the worst case. Calldata costs the same on both paths and is left out of this comparison.
 
 | Case | With precompile (gas) | Without precompile (gas) | Ratio |
 | --- | --- | --- | --- |
-| Excluding calldata, average | 36,000 | 443,055 | 12.3× |
-| Excluding calldata, worst case | 36,000 | 796,684 | 22.1× |
+| Excluding calldata, average | 30,000 | 443,055 | 14.8× |
+| Excluding calldata, worst case | 30,000 | 796,684 | 26.6× |
 | Including calldata, average | 336,520 | 590,263 | 1.75× |
 | Including calldata, worst case | 336,520 | 943,892 | 2.80× |
 
-- The gap is call overhead and not hashing. Of the 208 gas, 100 pays for the call and 60 is the base charge of the SHA-256 precompile, and a verifier pays both on every one of its calls. The proposed precompile charges 9.4 gas per hash call in the worst case, at a price set from measured verification time. Contract code therefore takes the block gas of 74 to 133 `ECRECOVER` calls for work that costs validators at most 5. That matters most in the event this scheme exists for: if the lattice assumption breaks, accounts would probably migrate to use keys backed by HSMs requiring a reasonably cheap signature verification pathway.
+With the precompile the transaction pays the calldata floor of 336,520 gas, so these two rows do not depend on `GAS_BASE` (see [§ Intended use](#intended-use)).
+
+- The gap is call overhead and not hashing. Of the 208 gas, 100 pays for the call and 60 is the base charge of the SHA-256 precompile, and a verifier pays both on every one of its calls. The proposed precompile charges 7.8 gas per hash call in the worst case, at a price set from measured verification time. Contract code therefore takes the block gas of 74 to 133 `ECRECOVER` calls for work that costs validators at most 4. That matters most in the event this scheme exists for: if the lattice assumption breaks, accounts would probably migrate to use keys backed by HSMs requiring a reasonably cheap signature verification pathway.
 - The number of hash calls depends on the signature, so the gas a verification needs varies from one signature to the next. Monad charges the gas limit and not the gas used, so a caller that cannot simulate the exact signature in advance, such as a contract that forwards a fixed amount of gas, has to pay for the worst case.
 - Hardware signers and key management services produce signatures exactly as FIPS 205 specifies. Variants that swap the standardized hash for `KECCAK256`, such as SPHINCS- ("SPHINCS minus"), alter the standardized hash instantiation, parameters, or encoding.
 - Consensus validates transactions before they are executed, so contract code cannot authenticate the sender of a transaction. A future transaction type with post-quantum authentication needs a verifier the protocol can run natively. This MIP specifies such a verifier and leaves the transaction type to a separate proposal.
@@ -51,7 +53,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | `VERIFY_SLHDSA_SHA2_128S_PRECOMPILE_ADDRESS` | `0x0000000000000000000000000000000000001002` |
 | `PK_LEN` | `32` |
 | `SIG_LEN` | `7856` |
-| `GAS_BASE` | `36000` |
+| `GAS_BASE` | `30000` |
 | `GAS_PER_WORD` | `12` |
 
 ### Input
@@ -119,11 +121,11 @@ FIPS 205 defines twelve parameter sets. This MIP adopts one, SLH-DSA-SHA2-128s, 
 
 - The small sets have the smallest signatures, and they verify faster than the fast sets, as RFC 9909 notes. Their cost is slow signing, which does not matter for a key that signs rarely. A signature is 7,856 bytes, against 17,088 for SLH-DSA-SHA2-128f.
 - Security category 1 matches the level of the secp256k1 keys that accounts use today. The small sets at categories 3 and 5 have signatures of 16,224 and 29,792 bytes.
-- The SHA2 and SHAKE sets have identical sizes. SHA-256 has hardware acceleration on every surveyed validator CPU, and the protocol already exposes it as a precompile. On that hardware a SHAKE variant costs 3.7 times the SHA2 variant, 132,000 gas against 36,000.
+- The SHA2 and SHAKE sets have identical sizes. SHA-256 has hardware acceleration on every surveyed validator CPU, and the protocol already exposes it as a precompile. On that hardware a SHAKE variant costs 3.2 times the SHA2 variant, 96,000 gas against 30,000.
 
 The SHAKE figure comes from pricing a hypothetical SLH-DSA-SHAKE-128s precompile by the rules of the gas schedule below, with 4-lane AVX2 Keccak-f[1600] and without AVX-512. Its worst case of 3,823 calls measures 318.3 µs on Zen 4, which is 12.63 times `ECRECOVER` and 75,773 gas at parity. Without AVX2, portable scalar Keccak takes 773.1 µs, which is 30.67 times `ECRECOVER` and 184,039 gas. An input found by an adversarial search of 2^30 tries per layer verifies in 259.7 µs, about 61,800 gas. These Zen 4 numbers come from a purpose-written AVX2 Keccak and not a tuned library, so they lean conservative.
 
-On Zen 5 the worst case is estimated, not measured, at 84,000 to 107,000 gas. The 256-bit XOR, ANDN and shift instructions have the same throughput per cycle there as on Zen 4 and twice the latency, while `ECRECOVER` gets faster. `GAS_BASE` would be 132,000, which is 22 times `ECRECOVER` and, by the rule this MIP uses, the smallest multiple of `ECRECOVER` at least 20% above the top of that estimate. `GAS_PER_WORD` would be 15: Zen 4 parity is 11.43 gas per word, because AVX2 does not speed up single-stream SHAKE256, and the Zen 5 estimate is 10 to 13. If a SHAKE precompile is ever added at its own address, these are its starting constants.
+`GAS_BASE` would be 96,000, which is 16 times `ECRECOVER` and, by the rule this MIP uses, the smallest multiple of `ECRECOVER` at least 20% above the measured worst case. `GAS_PER_WORD` would be 15: Zen 4 parity is 11.43 gas per word, because AVX2 does not speed up single-stream SHAKE256. If a SHAKE precompile is ever added at its own address, these are its starting constants.
 
 ### FIPS 205 without modification
 
@@ -157,7 +159,7 @@ Those two are stateful, dispatch on a Solidity selector, and accept `CALL` only.
 
 ### Gas schedule
 
-`GAS_BASE` prices the worst-case input on the surveyed validator hardware at parity with `ECRECOVER`, plus a margin. The Zen 4 figures below are measured. The Zen 5 figures are estimates built from published measurements, and the margin is sized to cover them.
+`GAS_BASE` prices the worst-case input on Zen 4 at parity with `ECRECOVER`, plus a margin. The figures below are measured on two Zen 4 machines.
 
 A survey of 167 validator nodes found three CPU families.
 
@@ -172,38 +174,31 @@ A survey of 167 validator nodes found three CPU families.
 - Every surveyed CPU has SHA extensions (SHA-NI) and AVX2. The recommended deployment is bare metal, where no hypervisor can mask them, so the schedule assumes both. It does not assume AVX-512, which the Zen 3 CPUs lack.
 - Verification makes at most 3,823 calls to the tweakable hash functions `F`, `H` and `T`, which is 7,712 SHA-256 compressions. Hashing an empty message into the digest adds 3, for 7,715. No input reaching this bound can feasibly be found, but inputs that come close can be searched for (see Security Considerations), so the schedule uses the bound and not the average of about 2,123 calls.
 - An implementation that caches the compression of the constant first block needs 3,889 compressions for the same calls. The schedule assumes a verifier that uses SHA extensions and this optimization.
-- The schedule does not assume interleaved SHA-256 streams. Interleaving is an optional optimization. On Zen 4 it lowers the worst case from 3.87 times `ECRECOVER` to 2.31 with two streams and 2.11 with four. On Zen 5 no more than two streams can help, and the estimate for two is 2.8 to 3.5 times.
-- A client that hashes through OpenSSL one call at a time runs the worst case at 6.2 to 12.9 times `ECRECOVER` on Zen 4, which is up to 2.1 times below the priced rate. AVX2 does not help SHA-256 here, so the price depends on SHA extensions alone.
-- The assumed verifier runs the worst case at 3.87 times `ECRECOVER` on Zen 4, which is 23,233 gas at Monad's `ECRECOVER` price of 6,000 gas. On Zen 5, the family with the highest ratio, it is estimated at 4.6 to 5.0 times, which is 27,700 to 29,900 gas. `GAS_BASE` is 6 times `ECRECOVER`, which is 36,000 gas. It is the smallest multiple of `ECRECOVER` at least 20% above the top of the Zen 5 estimate, and it is 55% above the Zen 4 measurement.
+- The schedule does not assume interleaved SHA-256 streams. Interleaving is an optional optimization. On the 7950X it lowers the worst case from 3.87 times `ECRECOVER` to 2.31 with two streams and 2.11 with four. On the 7950X3D it lowers it from 3.61 to 3.67 times to 2.29 to 2.33 with two streams and 1.83 to 1.84 with four.
+- A client that hashes through OpenSSL one call at a time runs the worst case at 6.2 to 13.7 times `ECRECOVER` on Zen 4, which is up to 2.7 times below the priced rate. AVX2 does not help SHA-256 here, so the price depends on SHA extensions alone.
+- The assumed verifier runs the worst case at 3.87 times `ECRECOVER` on the 7950X, which is 23,233 gas at Monad's `ECRECOVER` price of 6,000 gas, and at 3.61 to 3.67 times on the 7950X3D, which is 21,680 to 22,025 gas. `GAS_BASE` is 5 times `ECRECOVER`, which is 30,000 gas. It is the smallest multiple of `ECRECOVER` at least 20% above the highest of these measurements. It is 29% above the 7950X measurement and 36% above the higher 7950X3D one.
 
-| Verifier | Source | × `ECRECOVER` | Parity gas |
-| --- | --- | --- | --- |
-| Reference port, OpenSSL EVP per call | Zen 4, measured | 12.86 | 77,159 |
-| Reference port, OpenSSL `SHA256`, first block cached | Zen 4, measured | 6.23 | 37,359 |
-| SHA-NI, single stream, first block cached | Zen 4, measured | 3.87 | 23,233 |
-| SHA-NI, 2 interleaved streams | Zen 4, measured | 2.31 | 13,866 |
-| SHA-NI, 4 interleaved streams | Zen 4, measured | 2.11 | 12,649 |
-| AVX2 8-lane SHA-256, no SHA-NI | Zen 4, measured | 5.35 | 32,103 |
-| Portable C, no SHA-NI, no SIMD | Zen 4, measured | 18.72 | 112,320 |
-| OpenSSL scalar with SHA-NI masked | Zen 4, measured | 12.99 | 77,934 |
-| SHA-NI, single stream, first block cached | Zen 5, estimated | 4.6 to 5.0 | 27,700 to 29,900 |
-| SHA-NI, 2 interleaved streams | Zen 5, estimated | 2.8 to 3.5 | 16,900 to 20,700 |
+| Verifier | 7950X, × `ECRECOVER` | 7950X, parity gas | 7950X3D, × `ECRECOVER` | 7950X3D, parity gas |
+| --- | --- | --- | --- | --- |
+| Reference port, OpenSSL EVP per call | 12.86 | 77,159 | 13.63 to 13.73 | 81,808 to 82,385 |
+| Reference port, OpenSSL `SHA256`, first block cached | 6.23 | 37,359 | 6.46 to 6.53 | 38,732 to 39,156 |
+| SHA-NI, single stream, first block cached | 3.87 | 23,233 | 3.61 to 3.67 | 21,680 to 22,025 |
+| SHA-NI, 2 interleaved streams | 2.31 | 13,866 | 2.29 to 2.33 | 13,719 to 13,956 |
+| SHA-NI, 4 interleaved streams | 2.11 | 12,649 | 1.83 to 1.84 | 10,953 to 11,057 |
+| AVX2 8-lane SHA-256, no SHA-NI | 5.35 | 32,103 | 6.36 on the 96 MB L3 half, 5.33 on the other | 38,158 and 32,009 |
+| Portable C, first block cached, no SHA-NI, no SIMD | 18.72 | 112,320 | 21.98 to 22.01 | 131,854 to 132,065 |
+| OpenSSL `SHA256`, first block cached, SHA-NI masked, running its AVX2 code | | | 15.40 | 92,371 |
+| OpenSSL `SHA256`, first block cached, SHA-NI and SIMD masked, running integer-only code | | | 20.04 | 120,265 |
 
-The measured rows are from a Ryzen 9 7950X on bare metal, on one pinned core with 21 samples, and were repeated on a second core. Every row is the forced worst case of 3,823 calls. `ECRECOVER` is libsecp256k1 `ecdsa_recover` timed on the same core, where it takes about 25.2 µs, and parity gas is the ratio at 6,000 gas per `ECRECOVER`. The schedule prices the single-stream rows.
+All rows are measured. The 7950X columns are from a Ryzen 9 7950X on bare metal, on one pinned core with 21 samples, and were repeated on a second core. The 7950X3D columns are an independent reproduction on a Ryzen 9 7950X3D on bare metal with SMT off, under Linux 6.8 with gcc 13.3.0 and OpenSSL 3.0.13. It follows the same method with verifiers written separately for that run, and gives the range across two pinned cores, one on the half of the CPU with the 96 MB L3 cache and one on the other half. Every row is the forced worst case of 3,823 calls. The two masked rows were measured on the 7950X3D only, with CPU features masked through `OPENSSL_ia32cap`. They are from the core on the half without the larger cache, and the other core is within 1%. `ECRECOVER` is libsecp256k1 v0.8.0 `ecdsa_recover` timed on the same core, where it takes about 25.2 µs on the 7950X and 25.6 to 27.1 µs on the 7950X3D, and parity gas is the ratio at 6,000 gas per `ECRECOVER`. The schedule prices the single-stream row.
 
-The Zen 5 rows are estimates and not measurements. No Zen 5 or Zen 3 machine has been benchmarked. The estimates rest on published figures.
+Only Zen 4 machines have been benchmarked. The InstLatx64 timing dumps give `SHA256RNDS2` a latency of 4 cycles on Zen 3 and Zen 4, and Zen 3 has a slower `ECRECOVER`, so its ratio is estimated at or below Zen 4's.
 
-- One SHA-256 stream is a dependency chain of 32 `SHA256RNDS2` instructions per block. The InstLatx64 timing dumps give that instruction a latency of 4 cycles on Zen 3, Zen 4 and Zen 5, so one stream costs about 128 cycles per block on each. A Ryzen 9 9950X3D is reported at 2.71 GB/s for single-stream SHA-256, against 2.51 GB/s on the measured 7950X. The 128-cycle figure was reproduced on an Emerald Rapids machine, where the latency is also 4 cycles.
-- `ECRECOVER` is faster on Zen 5. Published libsecp256k1 verification times are 25.2 µs on a Ryzen 7950X and 19.6 on Zen 5, and the same dumps show 64-bit multiplication at 1.5 times the Zen 4 throughput. The low end of the single-stream estimate combines the 9950X3D throughput with the 19.6 µs figure. The high end scales the Zen 4 measurement by the `ECRECOVER` speedup alone.
-- Zen 5 executes one `SHA256RNDS2` every 2 cycles, where Zen 4 executes one per cycle. Interleaving two streams raises raw SHA-256 throughput by 64% on a Ryzen 9950X and by 98% on Zen 4, as measured for a two-stream `sha256-ni` patch to the Linux kernel. The two-stream estimate applies that gain to the single-stream estimate: in full at the low end, and at the high end only the share of the raw gain that the Zen 4 verifier achieved.
-
-Zen 3 has the same `SHA256RNDS2` timing as Zen 4 and a slower `ECRECOVER`, so its ratio is estimated at or below Zen 4's.
-
-`GAS_PER_WORD` prices the single SHA-256 pass over the message and equals the per-word cost of the SHA-256 precompile. With SHA extensions on Zen 4 that pass measures 3.03 gas per word at parity.
+`GAS_PER_WORD` prices the single SHA-256 pass over the message and equals the per-word cost of the SHA-256 precompile. With SHA extensions that pass measures 3.03 gas per word at parity on the 7950X and 3.06 to 3.07 on the 7950X3D.
 
 ### Intended use
 
-The precompile makes verification cheaper than contract code and makes its cost fixed. It does not make the signature small. Publishing 7,888 nonzero calldata bytes contributes 315,520 gas to the calldata floor, producing a 336,520-gas floor including the transaction base cost. At the standard calldata rate the same transaction costs 147,208 gas before execution, so one that also pays `GAS_BASE` reaches 183,208 gas, which is below the floor. The verification charge is therefore absorbed by gas that the signature bytes already oblige the sender to buy, unless the rest of the execution exceeds about 153,000 gas. Actual costs depend on the zero-byte count, transaction encoding, and how the precompile input is assembled.
+The precompile makes verification cheaper than contract code and makes its cost fixed. It does not make the signature small. Publishing 7,888 nonzero calldata bytes contributes 315,520 gas to the calldata floor, producing a 336,520-gas floor including the transaction base cost. At the standard calldata rate the same transaction costs 147,208 gas before execution, so one that also pays `GAS_BASE` reaches 177,208 gas, which is below the floor. The verification charge is therefore absorbed by gas that the signature bytes already oblige the sender to buy, unless the rest of the execution exceeds about 159,000 gas. Actual costs depend on the zero-byte count, transaction encoding, and how the precompile input is assembled.
 
 These costs are acceptable for recovery, key rotation and governance actions. They are not acceptable for routine transaction signing, for which a lattice-based scheme is the appropriate choice.
 
@@ -221,15 +216,15 @@ The complete inputs are in [`vectors.json`](../assets/MIP-24/vectors.json), one 
 
 | # | Case | Input length | Output | Gas | SHA-256 of input |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Valid signature over the 32-byte message `00..1f` | 7920 | 1 | 36012 | `57312c2e507e62c0e92c520d0304853f120d5f8bfead0dd304fe73583d54f86a` |
-| 2 | Valid signature over the empty message | 7888 | 1 | 36000 | `e223fb461334d492e8909760c4749b2dc8fa3fb5fdc93202c590b83d8a2e9bb2` |
-| 3 | Valid signature over the 100-byte message `00..63` | 7988 | 1 | 36048 | `0689c12a59b06e154f24ebd3616f5aa510a6ae3ab17f95cfd31077f3adcc4ab5` |
-| 4 | Case 1 with the lowest bit of the first signature byte flipped | 7920 | 0 | 36012 | `c3e30dfbc92e834ee43a7760c7d8143504a42151786b1789b07aed55378c2664` |
-| 5 | Signature of case 1 with the message of case 3 | 7988 | 0 | 36048 | `0314914fb20143df1d1e1ba4a1fa09961b7dea954b88d57a367d90f0e2fea825` |
-| 6 | Case 2 with the last byte removed | 7887 | 0 | 36000 | `44c33ff69c4e12e898054dc6a4882c99364e9b648612256dc288edcf3a9b7155` |
-| 7 | Empty input | 0 | 0 | 36000 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
-| 8 | ACVP `tcId` 255: empty context, modified `R` | 12608 | 0 | 37776 | `e39847ce2fe55dc865abdf6c5ce1a8864d5b7cc76a1df7725b23db66b3c6d606` |
-| 9 | ACVP `tcId` 258: valid only under a 151-byte context | 15752 | 0 | 38952 | `19fed3885f023744d60a101c2a8005a06062e011a62103af568128c6434ed1ac` |
+| 1 | Valid signature over the 32-byte message `00..1f` | 7920 | 1 | 30012 | `57312c2e507e62c0e92c520d0304853f120d5f8bfead0dd304fe73583d54f86a` |
+| 2 | Valid signature over the empty message | 7888 | 1 | 30000 | `e223fb461334d492e8909760c4749b2dc8fa3fb5fdc93202c590b83d8a2e9bb2` |
+| 3 | Valid signature over the 100-byte message `00..63` | 7988 | 1 | 30048 | `0689c12a59b06e154f24ebd3616f5aa510a6ae3ab17f95cfd31077f3adcc4ab5` |
+| 4 | Case 1 with the lowest bit of the first signature byte flipped | 7920 | 0 | 30012 | `c3e30dfbc92e834ee43a7760c7d8143504a42151786b1789b07aed55378c2664` |
+| 5 | Signature of case 1 with the message of case 3 | 7988 | 0 | 30048 | `0314914fb20143df1d1e1ba4a1fa09961b7dea954b88d57a367d90f0e2fea825` |
+| 6 | Case 2 with the last byte removed | 7887 | 0 | 30000 | `44c33ff69c4e12e898054dc6a4882c99364e9b648612256dc288edcf3a9b7155` |
+| 7 | Empty input | 0 | 0 | 30000 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| 8 | ACVP `tcId` 255: empty context, modified `R` | 12608 | 0 | 31776 | `e39847ce2fe55dc865abdf6c5ce1a8864d5b7cc76a1df7725b23db66b3c6d606` |
+| 9 | ACVP `tcId` 258: valid only under a 151-byte context | 15752 | 0 | 32952 | `19fed3885f023744d60a101c2a8005a06062e011a62103af568128c6434ed1ac` |
 
 Cases 4 and 5 fail verification. Cases 6 and 7 are shorter than `PK_LEN + SIG_LEN`, so no verification is attempted. Case 9 verifies under the context string of the original vector and fails here because the precompile always uses the empty context.
 
@@ -336,15 +331,15 @@ def precompile(data):
 
 The gas cost is a function of the input length alone and is charged before verification starts, so a caller cannot obtain work without paying for it.
 
-Verification work is bounded. For an input of valid length the precompile makes at most 3,823 tweakable hash calls plus one pass over the message, whether or not the signature is valid. The number of calls depends on the signature bytes, and a caller can search for inputs that approach the bound. Each layer's WOTS+ message is a hash of bytes the caller chooses, and about 2^35 hash evaluations per layer are enough to reach 3,298 calls, 86% of the bound. Each layer's count moves in steps of 15, and the next step, 3,403 calls or 89% of the bound across all seven layers, takes about 2^43 per layer. A measured search of 2^32 tries per layer reached 3,223 calls, 84% of the bound, and that input verifies in 43.9 µs on Zen 4 with four interleaved streams, which is 1.74 times `ECRECOVER` or about 10,450 gas at parity. `GAS_BASE` is therefore set for the bound and not for the average.
+Verification work is bounded. For an input of valid length the precompile makes at most 3,823 tweakable hash calls plus one pass over the message, whether or not the signature is valid. The number of calls depends on the signature bytes, and a caller can search for inputs that approach the bound. Each layer's WOTS+ message is a hash of bytes the caller chooses, and about 2^35 hash evaluations per layer are enough to reach 3,298 calls, 86% of the bound. Each layer's count moves in steps of 15, and the next step, 3,403 calls or 89% of the bound across all seven layers, takes about 2^43 per layer. A measured search of 2^32 tries per layer reached 3,223 calls, 84% of the bound, and that input verifies in 43.9 µs on the 7950X with four interleaved streams, which is 1.74 times `ECRECOVER` or about 10,450 gas at parity. On the 7950X3D a search of 2^32 tries per layer reached the same 3,223 calls, and that input verifies in 39.7 to 42.4 µs with four streams, which is 1.55 to 1.57 times `ECRECOVER`. A search of 2^36 tries per layer on that machine took 430 s on 16 cores for all seven layers and reached 3,298 calls, the count predicted above. The single-stream verifier that the schedule prices runs that input at 3.12 to 3.19 times `ECRECOVER`, at most 19,159 gas at parity, which leaves `GAS_BASE` 57% above the most expensive input the search found. `GAS_BASE` is therefore set for the bound and not for the average.
 
 Benchmarking must include adversarially searched complete inputs and component benchmarks that exercise the maximum WOTS+ chain lengths. The gas schedule must then conservatively cover the analytical upper bound, including hashing, address construction, parsing, memory access, and dispatch overhead.
 
 ### Hardware assumption
 
-The gas schedule assumes SHA extensions, which every surveyed validator CPU provides. Without them the best measured verifier on Zen 4 is 8-lane AVX2 SHA-256, at 5.35 times `ECRECOVER` or 32,103 gas at parity, which is within the price on Zen 4. Portable scalar code runs at 18.72 times `ECRECOVER`, 3.1 times below the priced rate. A node that falls back to such code executes this precompile below the priced rate.
+The gas schedule assumes SHA extensions, which every surveyed validator CPU provides. Without them the best measured verifier on Zen 4 is 8-lane AVX2 SHA-256, and its parity gas is above `GAS_BASE` on both machines. It runs at 5.35 times `ECRECOVER` or 32,103 gas at parity on the 7950X. On the 7950X3D it runs at 5.33 times or 32,009 gas on a core of the half without the 96 MB L3 cache, and at 6.36 times or 38,158 gas on a core of the half with it. A shorter run of 7 samples gave 5.31 to 5.33 times on three cores of the half without that cache and 6.4 to 6.7 on three cores of the half with it, while the single-stream SHA-NI verifier ran at 3.61 to 3.68 times on all six. Portable scalar code with the first block cached runs at 18.72 times `ECRECOVER` on the 7950X and 22.0 times on the 7950X3D, 3.7 and 4.4 times below the priced rate. A node that falls back to such code executes this precompile below the priced rate.
 
-The schedule also assumes a verifier that caches the first block (see Gas schedule). A client that hashes through OpenSSL one call at a time executes the worst case up to 2.1 times below the priced rate on Zen 4 even with SHA extensions. The factor is estimated to be larger on Zen 5, where `ECRECOVER` is faster and SHA-256 is not.
+The schedule also assumes a verifier that caches the first block (see Gas schedule). A client that hashes through OpenSSL one call at a time executes the worst case up to 2.7 times below the priced rate on Zen 4 even with SHA extensions.
 
 ### Domain separation
 
@@ -374,7 +369,7 @@ Activating the precompile does not make any account quantum-resistant. An accoun
 
 ### Gas constants
 
-`GAS_BASE` rests on measurements from one Zen 4 machine and on an estimate for Zen 5, which has the highest ratio and has not been benchmarked. A measurement on Zen 5 hardware, with the forced worst case and adversarially searched inputs against the verifier the client uses, would replace the estimate. A lower price requires interleaving to become an assumption of the schedule. With two streams parity is 13,866 gas on Zen 4 and an estimated 16,900 to 20,700 on Zen 5, which by the same rule would give 30,000 gas.
+`GAS_BASE` rests on measurements from two Zen 4 machines, the second an independent reproduction of the first. A measurement with the forced worst case and adversarially searched inputs against the verifier the client uses would confirm it. A lower price requires interleaving to become an assumption of the schedule. With two streams parity is 13,866 gas on the 7950X and 13,719 to 13,956 on the 7950X3D, which by the same rule would give 18,000 gas.
 
 ### Further parameter sets
 
